@@ -217,7 +217,11 @@ continuidade se sustentada. Sem evidência de acompanhamento, diga isso em uma f
 previous_date presente significa que há histórico: nunca diga primeira medição nesse caso.
 weekly=true: revisão semanal, com avanços e pendências relevantes da semana usando
 weekly_baseline e recent_reports, ainda com uma única próxima ação. Nos demais dias,
-priorize deltas de ontem. Projetos omitidos são desconhecidos, não inativos.
+priorize deltas de ontem. completed_tasks e plan.completed_items são estado atual,
+não novidades: só relate novas conclusões identificadas em newly_completed e
+newly_completed_plan. Listas vazias significam que não identificamos conclusões novas,
+mesmo quando há itens concluídos no estado atual. Use o estado atual apenas para
+acompanhar uma recomendação identificada, sem afirmar quando foi concluída. Projetos omitidos são desconhecidos, não inativos.
 Não confunda planejamento parcialmente concluído com concluído. Não invente urgências,
 testes ou dependências. Datas de commits mudam na publicação; unchanged_since não prova
 abandono. Nunca reproduza credenciais, caminhos pessoais, URLs ou contatos.
