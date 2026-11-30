@@ -320,24 +320,16 @@ class DailyBriefingTests(unittest.TestCase):
         self.assertEqual(second[0]["unchanged_since"], first[0]["unchanged_since"])
         self.assertFalse(any(second[0]["progress"].values()))
 
-    def test_codex_timeout_kills_process_when_taskkill_also_times_out(self):
-        process = mock.Mock(pid=123, returncode=None)
-        process.communicate.side_effect = subprocess.TimeoutExpired("codex", 1)
-        process.poll.return_value = None
-        auth = subprocess.CompletedProcess(args=["codex", "login", "status"], returncode=0,
-                                          stdout="Logged in using ChatGPT", stderr="")
-        with mock.patch.object(briefing.os, "name", "nt"), \
-             mock.patch.object(briefing.subprocess, "Popen", return_value=process) as popen, \
-             mock.patch.object(briefing.subprocess, "run", side_effect=[
-                 auth, subprocess.TimeoutExpired("taskkill", 15),
-             ]) as run:
-            with self.assertRaisesRegex(RuntimeError, "Timeout do Codex"):
-                briefing.codex_report("prompt", "codex", 1, "gpt-6-luna")
-
-        self.assertEqual(popen.call_count, 1)
-        self.assertEqual(run.call_count, 2)
-        process.kill.assert_called_once_with()
-        process.wait.assert_called_once_with(timeout=10)
+    def test_daily_uses_shared_text_accounting_and_keeps_schema(self):
+        data = {"progresso": [], "bloqueios": [], "tarefas": [], "acompanhamento": "Sem novidades."}
+        with mock.patch.object(briefing, "TextClient") as client:
+            client.return_value.chat.return_value = {"output": json.dumps(data)}
+            result = briefing.codex_report("prompt", "codex", 1, "gpt-6-luna")
+        self.assertEqual(result, data)
+        client.assert_called_once_with(provider="codex", project="pandagent", model="gpt-6-luna",
+                                       executable="codex", timeout=1)
+        client.return_value.chat.assert_called_once_with([{"role": "user", "content": "prompt"}],
+            task="daily_briefing", output_schema=briefing.report_schema())
 
 
 if __name__ == "__main__":

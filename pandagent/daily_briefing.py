@@ -14,9 +14,10 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 import time
 from datetime import datetime, timedelta
+
+from pandagent.text import TextClient
 
 MAX_INPUT = 24000  # Unicode characters, including instructions and previous report
 MAX_REPORT = 2400  # one Telegram message, without truncating recommendations
@@ -282,45 +283,12 @@ def report_schema() -> dict:
 
 
 def codex_report(prompt: str, executable: str, timeout: int, model: str) -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in {
-        "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "CODEX_ACCESS_TOKEN"}}
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    auth = subprocess.run([executable, "login", "status"], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", timeout=20, env=env, creationflags=flags)
-    if auth.returncode or "chatgpt" not in (auth.stdout + auth.stderr).lower():
-        raise RuntimeError("Codex exige login ChatGPT: execute codex login")
-    with tempfile.TemporaryDirectory(prefix="panda-briefing-") as folder:
-        output = Path(folder) / "report.json"
-        schema = Path(folder) / "schema.json"
-        schema.write_text(json.dumps(report_schema()), encoding="utf-8")
-        cmd = [executable, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
-               "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never",
-               "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"',
-               "-c", "project_doc_max_bytes=0", "-c", "features.shell_tool=false",
-               "-c", "features.multi_agent=false", "-c", 'model_reasoning_effort="low"',
-               "--model", model, "--output-schema", str(schema), "-C", folder, "-o", str(output), "-"]
-        # Never persist CLI stderr: it may contain sensitive user/environment details.
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, env=env, creationflags=flags)
-        try:
-            proc.communicate(prompt.encode("utf-8"), timeout=timeout)
-        except subprocess.TimeoutExpired:
-            try:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                                   capture_output=True, timeout=15, creationflags=flags)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait(timeout=10)
-            raise RuntimeError("Timeout do Codex") from None
-        if proc.returncode or not output.exists():
-            raise RuntimeError("Codex falhou; verifique login, franquia e conectividade")
-        text = output.read_text(encoding="utf-8").strip()
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
-        return json.loads(text)
+    client = TextClient(provider="codex", project="pandagent", model=model,
+                        executable=executable, timeout=timeout)
+    result = client.chat([{"role": "user", "content": prompt}],
+                         task="daily_briefing", output_schema=report_schema())
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", result["output"].strip())
+    return json.loads(text)
 
 
 def render(data: dict, day: str, weekly=False) -> str:
